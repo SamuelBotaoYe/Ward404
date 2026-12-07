@@ -37,7 +37,7 @@ export class HorrorAudio {
 
     this._menuBgm = new Audio('./assets/audio/bgm_funeral_piano.mp3');
     this._menuBgm.loop = true;
-    this._menuBgm.preload = 'auto';
+    this._menuBgm.preload = 'metadata';
     this._menuBgmWanted = true;
     this._updateMenuBgmVolume();
   }

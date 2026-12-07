@@ -434,6 +434,12 @@ kbd {
   inset: 0;
   z-index: 2;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease-out;
+}
+
+#main-menu.menu-images-ready .horror-prop-layer {
+  opacity: 1;
 }
 
 .horror-prop {
@@ -485,6 +491,7 @@ kbd {
   inset: 0;
   z-index: 3;
   pointer-events: none;
+  background: rgba(1, 1, 3, 1);
 }
 
 .decal-layer {
@@ -492,6 +499,12 @@ kbd {
   inset: 0;
   z-index: 4;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.28s ease-out;
+}
+
+#main-menu.menu-images-ready .decal-layer {
+  opacity: 1;
 }
 
 .blood-decal {
@@ -697,6 +710,20 @@ kbd {
 .briefing-card {
   position: relative;
   overflow: visible;
+}
+
+.card-blood-drips,
+.card-blood-hand,
+.card-blood-scratch,
+.card-wire-bottom {
+  transition: opacity 0.28s ease-out;
+}
+
+#main-menu:not(.menu-images-ready) .card-blood-drips,
+#main-menu:not(.menu-images-ready) .card-blood-hand,
+#main-menu:not(.menu-images-ready) .card-blood-scratch,
+#main-menu:not(.menu-images-ready) .card-wire-bottom {
+  opacity: 0;
 }
 
 .card-blood-drips {

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { HorrorAudio } from './audio.js?v=40';
-import { BUILTIN_ENTITY_PRESETS } from './proceduralModels.js?v=40';
-import { HorrorModelStudio } from './modelImporter.js?v=40';
-import { HorrorWorld, ONLINE_HORROR_MODELS } from './world.js?v=40';
-import { HorrorEntity } from './entity.js?v=40';
+import { HorrorAudio } from './audio.js?v=43';
+import { BUILTIN_ENTITY_PRESETS } from './proceduralModels.js?v=43';
+import { HorrorModelStudio } from './modelImporter.js?v=43';
+import { HorrorWorld, ONLINE_HORROR_MODELS } from './world.js?v=43';
+import { HorrorEntity } from './entity.js?v=43';
 
 class Ward404Game {
   constructor() {
@@ -68,11 +68,42 @@ class Ward404Game {
     this._applyQualityMode(document.getElementById('ctrl-quality')?.value || 'balanced');
     this._resetRun(false);
     this.audio.setMenuBgmActive(true);
-    this._loadCuratedOnlineWardModels();
-    this._loadTinkyWinkyMonster();
+    this._loadHeavyAssetsAfterMenuImages();
 
     this.clock = new THREE.Clock();
     this._loop();
+  }
+
+  async _loadHeavyAssetsAfterMenuImages() {
+    const mainMenu = document.getElementById('main-menu');
+    const menuImgs = Array.from(document.querySelectorAll('#main-menu img'));
+    const readyPromises = menuImgs.map(async (img) => {
+      if (!img.complete) {
+        await new Promise((resolve) => {
+          img.addEventListener('load', resolve, { once: true });
+          img.addEventListener('error', resolve, { once: true });
+        });
+      }
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {
+          // ignore decode error on fallback
+        }
+      }
+    });
+
+    await Promise.race([
+      Promise.all(readyPromises),
+      new Promise((resolve) => setTimeout(resolve, 1400))
+    ]);
+
+    if (mainMenu) {
+      mainMenu.classList.add('menu-images-ready');
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    this._loadCuratedOnlineWardModels();
+    this._loadTinkyWinkyMonster();
   }
 
   async _loadTinkyWinkyMonster() {
@@ -734,20 +765,28 @@ class Ward404Game {
     window.addEventListener('keydown', unlockMenuAudio);
 
     // Demo 6 interactive flashlight beam over pitch-black menu horror props
+    const mainMenu = document.getElementById('main-menu');
     const spotEl = document.getElementById('menu-flashlight-spot');
     const maskEl = document.getElementById('menu-flashlight-mask');
-    let mx = window.innerWidth * 0.1;
-    let my = window.innerHeight * 0.22;
+    let pointerMoved = false;
+    let mx = window.innerWidth * 0.5;
+    let my = window.innerHeight * 0.5;
     const updateMask = () => {
+      if (!pointerMoved) {
+        if (spotEl) spotEl.style.background = 'none';
+        if (maskEl) maskEl.style.background = 'rgba(1, 1, 3, 1)';
+        return;
+      }
       if (spotEl) {
         spotEl.style.background = `radial-gradient(circle 310px at ${mx}px ${my}px, rgba(235, 228, 220, 0.34) 0%, rgba(210, 175, 165, 0.18) 38%, rgba(130, 14, 22, 0.08) 66%, transparent 92%)`;
       }
       if (maskEl) {
-        maskEl.style.background = `radial-gradient(circle 330px at ${mx}px ${my}px, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 40%, rgba(18, 3, 6, 0.42) 68%, rgba(1, 1, 3, 0.95) 95%)`;
+        maskEl.style.background = `radial-gradient(circle 330px at ${mx}px ${my}px, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 40%, rgba(18, 3, 6, 0.45) 68%, rgba(1, 1, 3, 1) 95%)`;
       }
     };
     window.addEventListener('mousemove', (e) => {
       if (this.phase !== 'MENU' && this.phase !== 'PAUSED') return;
+      pointerMoved = true;
       mx = e.clientX;
       my = e.clientY;
       updateMask();
@@ -759,6 +798,7 @@ class Ward404Game {
     const menuShell = document.getElementById('menu-shell');
     const triggerMenuFlash = (durationMs = 110) => {
       if (!scareOverlay || !menuShell) return;
+      if (mainMenu && !mainMenu.classList.contains('menu-images-ready')) return;
       if (this.phase !== 'MENU' && this.phase !== 'PAUSED') return;
       scareOverlay.classList.add('flash-on');
       menuShell.classList.add('screen-shake');
