@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>404号病区 // WARD 404</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=22" />
   <script type="importmap">
     {
       "imports": {
@@ -97,12 +97,43 @@
     </div>
   </div>
 
-  <!-- Title / Main Menu & Horror Model Creator Studio -->
+  <!-- Title / Main Menu -->
   <div id="main-menu" class="menu-screen">
     <div class="menu-backdrop"></div>
-    <div class="menu-shell">
+    <div class="menu-emergency-pulse"></div>
+    <div class="menu-scanlines"></div>
+
+    <!-- Backlit flashlight pool illuminating hidden horror silhouettes -->
+    <div id="menu-flashlight-spot"></div>
+
+    <!-- Hidden horror entities revealed by menu flashlight -->
+    <div class="horror-prop-layer">
+      <img class="horror-prop prop-ghost-left" src="./assets/ui/menu/decal_ghost_face.png" alt="" />
+      <img class="horror-prop prop-eyes-top" src="./assets/ui/menu/decal_blood_eyes.png" alt="" />
+      <img class="horror-prop prop-hands-bottom" src="./assets/ui/menu/decal_corpse_hands.png" alt="" />
+      <img class="horror-prop prop-arm-bottom-right" src="./assets/ui/menu/decal_severed_arm.png" alt="" />
+    </div>
+
+    <div id="menu-flashlight-mask"></div>
+
+    <!-- Bloody surface decals -->
+    <div class="decal-layer">
+      <img class="blood-decal decal-top-drips" src="./assets/ui/menu/decal_drips.png" alt="" />
+      <img class="blood-decal decal-top-drips-right" src="./assets/ui/menu/decal_drips.png" alt="" />
+      <img class="blood-decal decal-splatter" src="./assets/ui/menu/decal_splatter.png" alt="" />
+      <img class="blood-decal decal-corner-hand" src="./assets/ui/menu/decal_handprint.png" alt="" />
+      <img class="blood-decal decal-scratches" src="./assets/ui/menu/decal_scratches.png" alt="" />
+    </div>
+
+    <canvas id="menu-drip-canvas"></canvas>
+
+    <div id="menu-scare-flash">
+      <img src="./assets/ui/menu/decal_ghost_face.png" alt="" />
+    </div>
+
+    <div class="menu-shell" id="menu-shell">
       <div class="menu-header">
-        <div class="brand-tag">WEBGL SURVIVAL HORROR ENGINE</div>
+        <div class="brand-tag">WEBGL SURVIVAL HORROR ENGINE · CAM-04</div>
         <h1 class="game-title" data-text="404号病区">404号病区</h1>
         <p class="game-subtitle">WARD 404: THE UNSEEN — 戴上耳机以获得最佳窒息体验</p>
       </div>
@@ -116,6 +147,11 @@
       <div id="play-tab" class="tab-panel active">
         <div class="play-grid">
           <div class="briefing-card">
+            <img class="card-blood-drips" src="./assets/ui/menu/decal_drips.png" alt="" />
+            <img class="card-blood-hand" src="./assets/ui/menu/decal_handprint.png" alt="" />
+            <img class="card-blood-scratch" src="./assets/ui/menu/decal_scratches.png" alt="" />
+            <img class="card-wire-bottom" src="./assets/ui/menu/decal_barbed_wire.png" alt="" />
+
             <h3>档案简报</h3>
             <p>
               圣玛丽亚精神疗养院地下四层在 1998 年火灾后被永久封锁。你在断电的走廊醒来，手电电池所剩无几，黑暗中有某种东西正在聆听你的每一次呼吸。
@@ -126,12 +162,16 @@
               <li><strong>铁柜躲藏</strong>：听见沉重脚步或心跳剧增时，迅速躲入铁柜并按住 <kbd>Space</kbd> 屏住呼吸。</li>
               <li><strong>切勿盲目奔跑</strong>：奔跑脚步声会吸引“巡猎者”跨区追杀。</li>
             </ul>
+            <div class="menu-caution-red">本游戏为恐怖游戏，胆小者慎入</div>
             <div class="active-entity-summary">
               <span>当前追猎实体：</span>
               <strong id="summary-entity-name">恐怖天线宝宝 (teletubbie_tinky_winky.glb)</strong>
               <span class="badge" id="summary-ai-badge">AI: 窥视偷袭者</span>
             </div>
             <div id="online-env-status" class="online-env-status">正在载入 3D 恐怖病区环境模型...</div>
+            <div id="start-loading-hint" class="start-loading-hint hidden">
+              模型未加载完成，请稍等片刻<br />若游戏出现卡顿，可以切换极速模式
+            </div>
             <div class="action-row">
               <button id="start-game-btn" class="btn-primary-horror">开始潜入病区</button>
               <button id="resume-game-btn" class="btn-secondary hidden">继续当前游戏</button>
@@ -197,6 +237,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/game.js?v=36"></script>
+  <script type="module" src="js/game.js?v=40"></script>
 </body>
 </html>

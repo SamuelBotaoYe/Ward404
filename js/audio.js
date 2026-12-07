@@ -34,9 +34,42 @@ export class HorrorAudio {
     this.breathAccum = 0;
     this.monsterStepAccum = 0;
     this.playerStepAccum = 0;
+
+    this._menuBgm = new Audio('./assets/audio/bgm_funeral_piano.mp3');
+    this._menuBgm.loop = true;
+    this._menuBgm.preload = 'auto';
+    this._menuBgmWanted = true;
+    this._updateMenuBgmVolume();
+  }
+
+  _updateMenuBgmVolume() {
+    if (this._menuBgm) {
+      this._menuBgm.volume = Math.max(0, Math.min(1, this.volume * 0.58));
+    }
+  }
+
+  setMenuBgmActive(active) {
+    this._menuBgmWanted = Boolean(active);
+    if (!this._menuBgm) return;
+    if (this._menuBgmWanted) {
+      this._updateMenuBgmVolume();
+      const p = this._menuBgm.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } else {
+      this._menuBgm.pause();
+    }
+  }
+
+  tryUnlockMenuBgm() {
+    if (this._menuBgmWanted && this._menuBgm && this._menuBgm.paused) {
+      this._updateMenuBgmVolume();
+      const p = this._menuBgm.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
   }
 
   ensureStarted() {
+    this.setMenuBgmActive(false);
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AudioCtx();
@@ -146,6 +179,7 @@ export class HorrorAudio {
 
   setVolume(val) {
     this.volume = Math.max(0, Math.min(1, val));
+    this._updateMenuBgmVolume();
     if (!this.paused && this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.05);
     }

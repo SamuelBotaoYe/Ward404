@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { HorrorAudio } from './audio.js?v=36';
-import { BUILTIN_ENTITY_PRESETS } from './proceduralModels.js?v=36';
-import { HorrorModelStudio } from './modelImporter.js?v=36';
-import { HorrorWorld, ONLINE_HORROR_MODELS } from './world.js?v=36';
-import { HorrorEntity } from './entity.js?v=36';
+import { HorrorAudio } from './audio.js?v=40';
+import { BUILTIN_ENTITY_PRESETS } from './proceduralModels.js?v=40';
+import { HorrorModelStudio } from './modelImporter.js?v=40';
+import { HorrorWorld, ONLINE_HORROR_MODELS } from './world.js?v=40';
+import { HorrorEntity } from './entity.js?v=40';
 
 class Ward404Game {
   constructor() {
@@ -55,6 +55,7 @@ class Ward404Game {
     this._ceilingFlickerCooldown = 0;
     this._hudCache = {};
     this._lookDirTemp = new THREE.Vector3();
+    this.envModelsReady = false;
 
     this.keys = new Set();
     this.raycaster = new THREE.Raycaster();
@@ -62,9 +63,11 @@ class Ward404Game {
 
     this._bindUI();
     this._bindInputs();
+    this._initMenuHorrorEffects();
     this._initDustMotes();
     this._applyQualityMode(document.getElementById('ctrl-quality')?.value || 'balanced');
     this._resetRun(false);
+    this.audio.setMenuBgmActive(true);
     this._loadCuratedOnlineWardModels();
     this._loadTinkyWinkyMonster();
 
@@ -387,15 +390,25 @@ class Ward404Game {
 
   async _loadCuratedOnlineWardModels() {
     const statusEl = document.getElementById('online-env-status');
-    const loaded = await this.world.loadOnlineEnvironmentModels((count, total, lastName) => {
-      if (statusEl) {
-        statusEl.textContent = count >= total
-          ? `✅ 全部 ${total} 个 3D 病区环境模型已就绪`
-          : `正在载入 3D 恐怖环境模型：${count} / ${total}（最新：${lastName}）`;
+    const hintEl = document.getElementById('start-loading-hint');
+    try {
+      const loaded = await this.world.loadOnlineEnvironmentModels((count, total, lastName) => {
+        if (count >= total) {
+          this.envModelsReady = true;
+          if (hintEl) hintEl.classList.add('hidden');
+        }
+        if (statusEl) {
+          statusEl.textContent = count >= total
+            ? `✅ 全部 ${total} 个 3D 病区环境模型已就绪`
+            : `正在载入 3D 恐怖环境模型：${count} / ${total}（最新：${lastName}）`;
+        }
+      });
+      if (statusEl && loaded === 0) {
+        statusEl.textContent = '环境模型暂不可用，已自动使用程序化医院道具';
       }
-    });
-    if (statusEl && loaded === 0) {
-      statusEl.textContent = '环境模型暂不可用，已自动使用程序化医院道具';
+    } finally {
+      this.envModelsReady = true;
+      if (hintEl) hintEl.classList.add('hidden');
     }
   }
 
@@ -528,6 +541,10 @@ class Ward404Game {
 
     // Start / Resume / Restart / Retry
     document.getElementById('start-game-btn').addEventListener('click', () => {
+      if (!this.envModelsReady) {
+        document.getElementById('start-loading-hint').classList.remove('hidden');
+        return;
+      }
       this.audio.ensureStarted();
       if (!this.hasStartedOnce) {
         this._resetRun(true);
@@ -683,6 +700,7 @@ class Ward404Game {
   }
 
   resumeGame() {
+    this.audio.setMenuBgmActive(false);
     this.audio.ensureStarted();
     this.phase = 'PLAYING';
     document.getElementById('main-menu').classList.add('hidden');
@@ -697,12 +715,124 @@ class Ward404Game {
     if (this.phase === 'ENDED' || this.phase === 'JUMPSCARE') return;
     this.phase = 'PAUSED';
     this.audio.pause();
+    this.audio.setMenuBgmActive(true);
     if (document.pointerLockElement) document.exitPointerLock();
     document.getElementById('main-menu').classList.remove('hidden');
     document.getElementById('hud').classList.add('hidden');
     document.getElementById('resume-game-btn').classList.toggle('hidden', !this.hasStartedOnce);
     document.getElementById('restart-game-btn').classList.toggle('hidden', !this.hasStartedOnce);
     document.getElementById('start-game-btn').classList.toggle('hidden', this.hasStartedOnce);
+  }
+
+  _initMenuHorrorEffects() {
+    const unlockMenuAudio = () => {
+      if (this.phase === 'MENU' || this.phase === 'PAUSED') {
+        this.audio.tryUnlockMenuBgm();
+      }
+    };
+    window.addEventListener('pointerdown', unlockMenuAudio);
+    window.addEventListener('keydown', unlockMenuAudio);
+
+    // Demo 6 interactive flashlight beam over pitch-black menu horror props
+    const spotEl = document.getElementById('menu-flashlight-spot');
+    const maskEl = document.getElementById('menu-flashlight-mask');
+    let mx = window.innerWidth * 0.1;
+    let my = window.innerHeight * 0.22;
+    const updateMask = () => {
+      if (spotEl) {
+        spotEl.style.background = `radial-gradient(circle 310px at ${mx}px ${my}px, rgba(235, 228, 220, 0.34) 0%, rgba(210, 175, 165, 0.18) 38%, rgba(130, 14, 22, 0.08) 66%, transparent 92%)`;
+      }
+      if (maskEl) {
+        maskEl.style.background = `radial-gradient(circle 330px at ${mx}px ${my}px, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0) 40%, rgba(18, 3, 6, 0.42) 68%, rgba(1, 1, 3, 0.95) 95%)`;
+      }
+    };
+    window.addEventListener('mousemove', (e) => {
+      if (this.phase !== 'MENU' && this.phase !== 'PAUSED') return;
+      mx = e.clientX;
+      my = e.clientY;
+      updateMask();
+    });
+    updateMask();
+
+    // Subliminal ghost-face flash while on main menu
+    const scareOverlay = document.getElementById('menu-scare-flash');
+    const menuShell = document.getElementById('menu-shell');
+    const triggerMenuFlash = (durationMs = 110) => {
+      if (!scareOverlay || !menuShell) return;
+      if (this.phase !== 'MENU' && this.phase !== 'PAUSED') return;
+      scareOverlay.classList.add('flash-on');
+      menuShell.classList.add('screen-shake');
+      setTimeout(() => {
+        scareOverlay.classList.remove('flash-on');
+        menuShell.classList.remove('screen-shake');
+      }, durationMs);
+    };
+    document.getElementById('start-game-btn')?.addEventListener('mouseenter', () => {
+      if (Math.random() < 0.4) triggerMenuFlash(95);
+    });
+    setInterval(() => {
+      if ((this.phase === 'MENU' || this.phase === 'PAUSED') && !document.hidden) {
+        triggerMenuFlash(105);
+      }
+    }, 6800);
+
+    // Animated blood droplets along top edge of main menu
+    const canvas = document.getElementById('menu-drip-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const resizeDrips = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    window.addEventListener('resize', resizeDrips);
+    resizeDrips();
+
+    const drips = Array.from({ length: 16 }, () => ({
+      x: Math.random() * window.innerWidth,
+      y: -Math.random() * 140,
+      speed: 14 + Math.random() * 24,
+      maxLen: 75 + Math.random() * 180,
+      width: 2 + Math.random() * 3.6,
+      pause: Math.random() * 2.8
+    }));
+    let lastT = performance.now();
+    const tickDrips = (now) => {
+      requestAnimationFrame(tickDrips);
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      if (this.phase !== 'MENU' && this.phase !== 'PAUSED') return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const d of drips) {
+        if (d.pause > 0) { d.pause -= dt; continue; }
+        d.y += d.speed * dt;
+        if (d.y > d.maxLen + 260) {
+          d.x = Math.random() * canvas.width;
+          d.y = -20;
+          d.maxLen = 75 + Math.random() * 180;
+          d.pause = 0.6 + Math.random() * 2.2;
+          continue;
+        }
+        const topY = Math.max(0, d.y - d.maxLen);
+        const alpha = Math.max(0, 1 - Math.max(0, d.y - d.maxLen) / 220) * 0.78;
+        const grad = ctx.createLinearGradient(d.x, topY, d.x, d.y);
+        grad.addColorStop(0, 'rgba(75, 4, 10, 0)');
+        grad.addColorStop(0.55, `rgba(135, 8, 18, ${alpha})`);
+        grad.addColorStop(1, `rgba(185, 14, 24, ${alpha})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = d.width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(d.x, topY);
+        ctx.lineTo(d.x, d.y);
+        ctx.stroke();
+
+        ctx.fillStyle = `rgba(195, 18, 28, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.width * 0.82, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    requestAnimationFrame(tickDrips);
   }
 
   _showSubtitle(text, seconds = 3.5) {
