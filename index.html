@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>404号病区 // WARD 404</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="styles.css?v=18" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./assets/vendor/three/build/three.module.js",
+        "three/addons/": "./assets/vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- WebGL Canvas Container -->
+  <div id="game-container"></div>
+
+  <!-- Post-processing / Atmospheric Overlays -->
+  <div id="crt-overlay" class="overlay hidden"></div>
+  <div id="film-grain" class="overlay"></div>
+  <div id="blood-vignette" class="overlay"></div>
+  <div id="sanity-glitch" class="overlay hidden"></div>
+  <div id="flash-overlay" class="overlay"></div>
+
+  <!-- Camcorder HUD (Visible in-game) -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="rec-indicator">
+        <span class="rec-dot"></span>
+        <span id="rec-label">CAM-04 // NIGHT-REC</span>
+      </div>
+      <div id="hud-timer" class="mono">00:00:00.00</div>
+      <div id="hud-objective" class="objective-box">
+        <div class="obj-title">当前目标</div>
+        <div id="objective-text">寻找 4 个保险丝 (0 / 4) 并恢复主电闸供电</div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="meter-group">
+        <div class="meter-label">
+          <span>手电 / 夜视电量</span>
+          <span id="battery-pct">100%</span>
+        </div>
+        <div class="meter-bar"><div id="battery-fill" class="meter-fill battery"></div></div>
+      </div>
+      <div class="meter-group">
+        <div class="meter-label">
+          <span>理智值 (SANITY)</span>
+          <span id="sanity-pct">100%</span>
+        </div>
+        <div class="meter-bar"><div id="sanity-fill" class="meter-fill sanity"></div></div>
+      </div>
+      <div class="meter-group">
+        <div class="meter-label">
+          <span>体力 / 屏息</span>
+          <span id="stamina-pct">100%</span>
+        </div>
+        <div class="meter-bar"><div id="stamina-fill" class="meter-fill stamina"></div></div>
+      </div>
+      <div id="emf-badge" class="emf-badge">EMF: 1.2 mG (正常)</div>
+    </div>
+
+    <!-- Center Crosshair & Interaction Prompt -->
+    <div id="crosshair">+</div>
+    <div id="interact-prompt" class="hidden"></div>
+    <div id="hide-prompt" class="hidden">
+      <div class="hide-title">已躲入铁柜</div>
+      <div class="hide-sub">按住 <kbd>Space</kbd> 屏住呼吸 · 按 <kbd>E</kbd> 离开</div>
+      <div id="breath-warning" class="breath-warning hidden">⚠ 呼吸声过重！</div>
+    </div>
+
+    <!-- Bottom Controls & Subtitle -->
+    <div id="subtitle-box" class="hidden"></div>
+    <div class="hud-bottom-bar">
+      <span><kbd>WASD</kbd> 移动</span>
+      <span><kbd>Shift</kbd> 奔跑</span>
+      <span><kbd>C</kbd> 蹲伏</span>
+      <span><kbd>F</kbd> 手电</span>
+      <span><kbd>V</kbd> 夜视仪</span>
+      <span><kbd>E</kbd> 互动/躲藏</span>
+      <span><kbd>Tab</kbd> 暂停菜单</span>
+    </div>
+  </div>
+
+  <!-- Lore Note Modal -->
+  <div id="note-modal" class="modal hidden">
+    <div class="note-paper">
+      <div class="note-stamp">机密病历 // WARD 404</div>
+      <h2 id="note-title">病历记录</h2>
+      <div id="note-body" class="note-body"></div>
+      <button id="close-note-btn" class="btn-danger">合上记录 [E / ESC]</button>
+    </div>
+  </div>
+
+  <!-- Title / Main Menu & Horror Model Creator Studio -->
+  <div id="main-menu" class="menu-screen">
+    <div class="menu-backdrop"></div>
+    <div class="menu-shell">
+      <div class="menu-header">
+        <div class="brand-tag">WEBGL SURVIVAL HORROR ENGINE</div>
+        <h1 class="game-title" data-text="404号病区">404号病区</h1>
+        <p class="game-subtitle">WARD 404: THE UNSEEN — 戴上耳机以获得最佳窒息体验</p>
+      </div>
+
+      <div class="menu-tabs">
+        <button class="tab-btn active" data-tab="play-tab">进入恐怖病区</button>
+        <button class="tab-btn" data-tab="atmosphere-tab">恐怖氛围与难度调校</button>
+      </div>
+
+      <!-- Tab 1: Play -->
+      <div id="play-tab" class="tab-panel active">
+        <div class="play-grid">
+          <div class="briefing-card">
+            <h3>档案简报</h3>
+            <p>
+              圣玛丽亚精神疗养院地下四层在 1998 年火灾后被永久封锁。你在断电的走廊醒来，手电电池所剩无几，黑暗中有某种东西正在聆听你的每一次呼吸。
+            </p>
+            <ul class="rules-list">
+              <li><strong>收集 4 个保险丝</strong> 并插入主电闸室，重启逃生电梯。</li>
+              <li><strong>手电筒与夜视仪</strong>：实体靠近时手电会剧烈闪烁；夜视模式可在全黑中视物但消耗电量更快。</li>
+              <li><strong>铁柜躲藏</strong>：听见沉重脚步或心跳剧增时，迅速躲入铁柜并按住 <kbd>Space</kbd> 屏住呼吸。</li>
+              <li><strong>切勿盲目奔跑</strong>：奔跑脚步声会吸引“巡猎者”跨区追杀。</li>
+            </ul>
+            <div class="active-entity-summary">
+              <span>当前追猎实体：</span>
+              <strong id="summary-entity-name">恐怖天线宝宝 (teletubbie_tinky_winky.glb)</strong>
+              <span class="badge" id="summary-ai-badge">AI: 窥视偷袭者</span>
+            </div>
+            <div id="online-env-status" class="online-env-status">正在载入 3D 恐怖病区环境模型...</div>
+            <div class="action-row">
+              <button id="start-game-btn" class="btn-primary-horror">开始潜入病区</button>
+              <button id="resume-game-btn" class="btn-secondary hidden">继续当前游戏</button>
+              <button id="restart-game-btn" class="btn-secondary hidden">重新生成病区</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Atmosphere & Difficulty -->
+      <div id="atmosphere-tab" class="tab-panel">
+        <div class="atmo-grid">
+          <div class="atmo-card">
+            <h3>环境恐怖参数</h3>
+            <div class="control-row">
+              <label>怪物攻击性与速度: <span id="val-aggro">100</span>%</label>
+              <input type="range" id="ctrl-aggro" min="60" max="160" step="10" value="100" />
+            </div>
+            <div class="control-row">
+              <label>手电 / 夜视电量下降速度: <span id="val-battery-drain">100</span>%</label>
+              <input type="range" id="ctrl-battery-drain" min="0" max="200" step="10" value="100" />
+            </div>
+            <div class="control-row">
+              <label>渲染画质与流畅度</label>
+              <select id="ctrl-quality">
+                <option value="balanced" selected>平衡流畅 (推荐：1.2x 分辨率 + 快速阴影)</option>
+                <option value="fast">极速模式 (1.0x 分辨率 + 关闭实时阴影，最顺滑)</option>
+                <option value="high">高清画质 (高分屏原生清晰度 + 柔和阴影)</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label for="ctrl-bgm">背景音乐选择 (BGM)</label>
+              <select id="ctrl-bgm">
+                <option value="the_dread" selected>The Dread（深层恐惧 — 低频压迫）</option>
+                <option value="funeral_piano">Funeral Piano（葬礼残响钢琴 — 凄冷病区）</option>
+                <option value="off">关闭背景音乐（仅保留恐怖音效）</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>主音量: <span id="val-volume">85</span>%</label>
+              <input type="range" id="ctrl-volume" min="0" max="100" step="5" value="85" />
+            </div>
+            <div class="control-row checkbox-row">
+              <label><input type="checkbox" id="ctrl-jumpscare-intensity" checked /> 启用高强度心理惊吓与贴脸终结演出</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Death / Jumpscare / Escape Screen -->
+  <div id="end-screen" class="end-screen hidden">
+    <div class="end-card">
+      <div id="end-badge" class="end-badge">SIGNAL LOST</div>
+      <h1 id="end-title">你未能逃出 404 号病区</h1>
+      <p id="end-desc">摄像机在地下四层失去信号，最后的画面只记录下黑暗中扭曲的身影。</p>
+      <div id="end-stats" class="end-stats"></div>
+      <div class="action-row">
+        <button id="retry-btn" class="btn-primary-horror">再次挑战</button>
+        <button id="back-menu-btn" class="btn-secondary">返回主菜单</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/game.js?v=35"></script>
+</body>
+</html>
