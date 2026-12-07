@@ -172,6 +172,10 @@ export class HorrorWorld {
     this.flickerLights = [];
     this.ceilingLightPool = [];
     this.distanceCulledLights = [];
+    this.culledProps = [];
+    this.propCullDistSq = 324;  // 18m default
+    this.lightCullDistSq = 196; // 14m default
+    this.maxCeilingLights = 2;
     this.raycastTargets = [];
     this.solidBoxes = [];
     this.customProps = [];
@@ -1280,10 +1284,44 @@ export class HorrorWorld {
               c.castShadow = false;
               c.receiveShadow = true;
               if (c.material) {
-                const mats = Array.isArray(c.material) ? c.material : [c.material];
-                mats.forEach((m) => {
-                  if (m.transmission) { m.transmission = 0; m.transparent = false; m.needsUpdate = true; }
-                });
+                const convertMat = (m) => {
+                  if (m.isMeshPhysicalMaterial) {
+                    const std = new THREE.MeshStandardMaterial({
+                      color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+                      map: m.map || null,
+                      normalMap: m.normalMap || null,
+                      normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
+                      roughness: m.roughness ?? 0.7,
+                      roughnessMap: m.roughnessMap || null,
+                      metalness: m.metalness ?? 0.0,
+                      metalnessMap: m.metalnessMap || null,
+                      aoMap: m.aoMap || null,
+                      aoMapIntensity: m.aoMapIntensity ?? 1.0,
+                      emissive: m.emissive ? m.emissive.clone() : new THREE.Color(0x000000),
+                      emissiveMap: m.emissiveMap || null,
+                      emissiveIntensity: m.emissiveIntensity ?? 1.0,
+                      alphaMap: m.alphaMap || null,
+                      transparent: Boolean(m.transparent && !m.transmission),
+                      opacity: m.opacity ?? 1.0,
+                      alphaTest: m.alphaTest ?? 0,
+                      side: m.side ?? THREE.FrontSide,
+                      vertexColors: Boolean(m.vertexColors)
+                    });
+                    m.dispose();
+                    return std;
+                  }
+                  if (m.transmission) {
+                    m.transmission = 0;
+                    m.transparent = false;
+                    m.needsUpdate = true;
+                  }
+                  return m;
+                };
+                if (Array.isArray(c.material)) {
+                  c.material = c.material.map(convertMat);
+                } else {
+                  c.material = convertMat(c.material);
+                }
               }
             }
           });
@@ -1294,8 +1332,9 @@ export class HorrorWorld {
           holder.rotation.y = item.rotY || 0;
           if (item.rotX) holder.rotation.x = item.rotX;
 
+          let stand = null;
           if (item.pedestalHeight) {
-            const stand = new THREE.Mesh(
+            stand = new THREE.Mesh(
               new THREE.BoxGeometry(0.68, item.pedestalHeight, 0.68),
               new THREE.MeshStandardMaterial({ color: 0x262320, roughness: 0.86 })
             );
@@ -1304,8 +1343,9 @@ export class HorrorWorld {
             this.group.add(stand);
           }
 
+          let rod = null;
           if (item.ceilingRod) {
-            const rod = new THREE.Mesh(
+            rod = new THREE.Mesh(
               new THREE.CylinderGeometry(0.018, 0.018, item.height + 0.12, 6),
               new THREE.MeshStandardMaterial({ color: 0x202226, metalness: 0.8, roughness: 0.4 })
             );
@@ -1321,6 +1361,7 @@ export class HorrorWorld {
           }
 
           this.group.add(holder);
+          this.culledProps.push({ holder, stand, rod, pos: item.pos.clone() });
           loadedCount++;
           if (onProgress) onProgress(loadedCount, placements.length, item.name);
         } catch {
@@ -1456,6 +1497,22 @@ export class HorrorWorld {
     }
   }
 
+  setQualityCulling(mode) {
+    if (mode === 'fast') {
+      this.propCullDistSq = 196;   // 14m
+      this.lightCullDistSq = 100;  // 10m
+      this.maxCeilingLights = 1;
+    } else if (mode === 'high') {
+      this.propCullDistSq = 484;   // 22m
+      this.lightCullDistSq = 256;  // 16m
+      this.maxCeilingLights = 2;
+    } else {
+      this.propCullDistSq = 324;   // 18m
+      this.lightCullDistSq = 196;  // 14m
+      this.maxCeilingLights = 2;
+    }
+  }
+
   update(dt, elapsed, monsterPos, playerPos = null) {
     // Animate doors smoothly
     for (const d of this.doors) {
@@ -1473,10 +1530,16 @@ export class HorrorWorld {
       if (!b.collected) b.spinMesh.rotation.y += dt * 1.8;
     }
 
-    // Distance-cull static landmark lights
+    // Distance-cull high-poly environment props and static landmark lights
     if (playerPos) {
+      for (const prop of this.culledProps) {
+        const vis = prop.pos.distanceToSquared(playerPos) < this.propCullDistSq;
+        prop.holder.visible = vis;
+        if (prop.stand) prop.stand.visible = vis;
+        if (prop.rod) prop.rod.visible = vis;
+      }
       for (const item of this.distanceCulledLights) {
-        item.light.visible = item.pos.distanceToSquared(playerPos) < 256; // 16m
+        item.light.visible = item.pos.distanceToSquared(playerPos) < this.lightCullDistSq;
       }
     }
 
@@ -1513,7 +1576,7 @@ export class HorrorWorld {
     nearest.sort((a, b) => a.dSq - b.dSq);
     for (let i = 0; i < this.ceilingLightPool.length; i++) {
       const pl = this.ceilingLightPool[i];
-      if (i < nearest.length && nearest[i].intensity > 0.05) {
+      if (i < this.maxCeilingLights && i < nearest.length && nearest[i].intensity > 0.05) {
         pl.visible = true;
         pl.position.copy(nearest[i].fl.pos);
         pl.color.setHex(nearest[i].fl.color);

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { HorrorAudio } from './audio.js?v=35';
-import { BUILTIN_ENTITY_PRESETS } from './proceduralModels.js?v=35';
-import { HorrorModelStudio } from './modelImporter.js?v=35';
-import { HorrorWorld, ONLINE_HORROR_MODELS } from './world.js?v=35';
-import { HorrorEntity } from './entity.js?v=35';
+import { HorrorAudio } from './audio.js?v=36';
+import { BUILTIN_ENTITY_PRESETS } from './proceduralModels.js?v=36';
+import { HorrorModelStudio } from './modelImporter.js?v=36';
+import { HorrorWorld, ONLINE_HORROR_MODELS } from './world.js?v=36';
+import { HorrorEntity } from './entity.js?v=36';
 
 class Ward404Game {
   constructor() {
@@ -53,6 +53,8 @@ class Ward404Game {
     this._prevFlashStrong = true;
     this._flashFlickerCooldown = 0;
     this._ceilingFlickerCooldown = 0;
+    this._hudCache = {};
+    this._lookDirTemp = new THREE.Vector3();
 
     this.keys = new Set();
     this.raycaster = new THREE.Raycaster();
@@ -61,6 +63,7 @@ class Ward404Game {
     this._bindUI();
     this._bindInputs();
     this._initDustMotes();
+    this._applyQualityMode(document.getElementById('ctrl-quality')?.value || 'balanced');
     this._resetRun(false);
     this._loadCuratedOnlineWardModels();
     this._loadTinkyWinkyMonster();
@@ -109,15 +112,11 @@ class Ward404Game {
           u.y
         );
       }
-      float fbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 3; i++) {
-          v += a * vnoise(p);
-          p = p * 2.04 + vec2(17.1, 31.7);
-          a *= 0.5;
-        }
-        return v;
+      float fbm(vec2 p, float fastMode) {
+        if (fastMode > 0.5) return vnoise(p);
+        float v = vnoise(p) * 0.65;
+        p = p * 2.04 + vec2(17.1, 31.7);
+        return v + vnoise(p) * 0.35;
       }
       float computeFlashScatter(vec3 worldPos, vec3 flashPos, vec3 flashDir, float flashStrength) {
         vec3 toFrag = worldPos - flashPos;
@@ -137,17 +136,18 @@ class Ward404Game {
       uFlashPos: { value: new THREE.Vector3() },
       uFlashDir: { value: new THREE.Vector3(0, 0, -1) },
       uFlashStrength: { value: 0 },
-      uNvActive: { value: 0 }
+      uNvActive: { value: 0 },
+      uCloudMaxDist: { value: 14.5 },
+      uFastFog: { value: 0.0 }
     };
 
-    // 1. Low-lying creeping ground/corridor volumetric mist strata (world-space FBM)
+    // 1. Low-lying creeping ground/corridor volumetric mist strata (tiered by quality mode)
     this.fogLayers = [];
     const layerDefs = [
-      { y: 0.24, opacity: 0.19, offset: new THREE.Vector2(0.0, 0.0), scale: 0.24 },
-      { y: 0.62, opacity: 0.14, offset: new THREE.Vector2(13.4, 7.2), scale: 0.29 },
-      { y: 1.12, opacity: 0.09, offset: new THREE.Vector2(29.1, -11.8), scale: 0.34 }
+      { y: 0.28, opacity: 0.22, offset: new THREE.Vector2(0.0, 0.0), scale: 0.24 },
+      { y: 0.72, opacity: 0.13, offset: new THREE.Vector2(13.4, 7.2), scale: 0.30 }
     ];
-    const layerGeo = new THREE.CircleGeometry(15.5, 32);
+    const layerGeo = new THREE.CircleGeometry(14.5, 28);
     layerGeo.rotateX(-Math.PI / 2);
 
     layerDefs.forEach((def) => {
@@ -163,6 +163,7 @@ class Ward404Game {
           uFlashDir: this.fogSharedUniforms.uFlashDir,
           uFlashStrength: this.fogSharedUniforms.uFlashStrength,
           uNvActive: this.fogSharedUniforms.uNvActive,
+          uFastFog: this.fogSharedUniforms.uFastFog,
           uLayerOpacity: { value: def.opacity },
           uLayerOffset: { value: def.offset },
           uNoiseScale: { value: def.scale }
@@ -183,6 +184,7 @@ class Ward404Game {
           uniform vec3 uFlashDir;
           uniform float uFlashStrength;
           uniform float uNvActive;
+          uniform float uFastFog;
           uniform float uLayerOpacity;
           uniform vec2 uLayerOffset;
           uniform float uNoiseScale;
@@ -190,11 +192,11 @@ class Ward404Game {
           ${noiseChunk}
           void main() {
             vec2 wind = vec2(uTime * 0.11, -uTime * 0.075);
-            float n1 = fbm(vWorldPos.xz * uNoiseScale + wind + uLayerOffset);
-            float n2 = fbm(vWorldPos.xz * (uNoiseScale * 1.95) - wind * 0.6 + n1 * 1.25);
-            float mist = smoothstep(0.28, 0.84, n1 * 0.56 + n2 * 0.44);
+            float n1 = fbm(vWorldPos.xz * uNoiseScale + wind + uLayerOffset, uFastFog);
+            float n2 = fbm(vWorldPos.xz * (uNoiseScale * 1.9) - wind * 0.6 + n1 * 1.1, uFastFog);
+            float mist = smoothstep(0.28, 0.84, n1 * 0.58 + n2 * 0.42);
 
-            float radial = smoothstep(15.0, 3.8, length(vWorldPos.xz - uPlayerPos.xz));
+            float radial = smoothstep(14.0, 3.6, length(vWorldPos.xz - uPlayerPos.xz));
             vec3 viewVec = uCamPos - vWorldPos;
             float camDist = length(viewVec);
             float nearFade = smoothstep(0.55, 2.2, camDist);
@@ -233,10 +235,13 @@ class Ward404Game {
           uFlashPos: this.fogSharedUniforms.uFlashPos,
           uFlashDir: this.fogSharedUniforms.uFlashDir,
           uFlashStrength: this.fogSharedUniforms.uFlashStrength,
-          uNvActive: this.fogSharedUniforms.uNvActive
+          uNvActive: this.fogSharedUniforms.uNvActive,
+          uCloudMaxDist: this.fogSharedUniforms.uCloudMaxDist,
+          uFastFog: this.fogSharedUniforms.uFastFog
         },
         vertexShader: `
           attribute float aSeed;
+          uniform float uCloudMaxDist;
           varying vec2 vUv;
           varying vec3 vWorldPos;
           varying float vSeed;
@@ -249,7 +254,12 @@ class Ward404Game {
             vec4 mvCenter = viewMatrix * worldCenter;
             vDist = -mvCenter.z;
 
-            float visScale = scale * smoothstep(20.5, 14.5, vDist) * smoothstep(0.25, 1.5, vDist);
+            if (vDist > uCloudMaxDist || vDist < 0.25) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              return;
+            }
+
+            float visScale = scale * smoothstep(uCloudMaxDist, uCloudMaxDist * 0.72, vDist) * smoothstep(0.25, 1.5, vDist);
             mvCenter.xy += position.xy * visScale;
 
             vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -265,6 +275,8 @@ class Ward404Game {
           uniform vec3 uFlashDir;
           uniform float uFlashStrength;
           uniform float uNvActive;
+          uniform float uCloudMaxDist;
+          uniform float uFastFog;
           varying vec2 vUv;
           varying vec3 vWorldPos;
           varying float vSeed;
@@ -275,10 +287,10 @@ class Ward404Game {
             float r2 = dot(c, c) * 4.0;
             float softMask = exp(-r2 * 2.85) * smoothstep(1.0, 0.16, r2);
 
-            float smoke = fbm(vUv * 2.9 + vec2(uTime * 0.055 + vSeed * 3.7, -uTime * 0.042 + vSeed * 1.9));
+            float smoke = fbm(vUv * 2.9 + vec2(uTime * 0.055 + vSeed * 3.7, -uTime * 0.042 + vSeed * 1.9), uFastFog);
             float wisp = smoothstep(0.22, 0.84, smoke);
 
-            float distFade = smoothstep(0.95, 2.9, vDist) * smoothstep(19.5, 7.5, vDist);
+            float distFade = smoothstep(0.95, 2.9, vDist) * smoothstep(uCloudMaxDist, uCloudMaxDist * 0.42, vDist);
             float flashScatter = computeFlashScatter(vWorldPos, uFlashPos, uFlashDir, uFlashStrength);
 
             vec3 baseCol = mix(vec3(0.16, 0.21, 0.24), vec3(0.14, 0.39, 0.23), uNvActive);
@@ -327,6 +339,7 @@ class Ward404Game {
       side: THREE.FrontSide,
       uniforms: {
         uTime: this.fogSharedUniforms.uTime,
+        uFastFog: this.fogSharedUniforms.uFastFog,
         uBeamStrength: { value: 0 }
       },
       vertexShader: `
@@ -346,6 +359,7 @@ class Ward404Game {
       `,
       fragmentShader: `
         uniform float uTime;
+        uniform float uFastFog;
         uniform float uBeamStrength;
         varying vec3 vWorldPos;
         varying vec3 vViewPos;
@@ -355,7 +369,7 @@ class Ward404Game {
         void main() {
           float fresnel = pow(abs(dot(normalize(vViewNormal), normalize(-vViewPos))), 2.25);
           float longFade = smoothstep(0.03, 0.18, vAlong) * pow(1.0 - vAlong, 1.65);
-          float swirl = fbm(vWorldPos.xz * 0.55 + vec2(uTime * 0.16, -uTime * 0.11)) * 0.65 + 0.45;
+          float swirl = fbm(vWorldPos.xz * 0.55 + vec2(uTime * 0.16, -uTime * 0.11), uFastFog) * 0.65 + 0.45;
           float alpha = fresnel * longFade * swirl * uBeamStrength * 0.14;
           if (alpha < 0.002) discard;
           gl_FragColor = vec4(vec3(1.0, 0.91, 0.76), alpha);
@@ -477,6 +491,7 @@ class Ward404Game {
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+    this._hudCache = {};
     });
 
     document.addEventListener('mousemove', (e) => {
@@ -640,6 +655,7 @@ class Ward404Game {
     this.world.setNightVisionVisual(false);
     this.renderer.toneMappingExposure = 1.2;
     this.keys.clear();
+    this._hudCache = {};
     document.getElementById('crt-overlay').classList.add('hidden');
     document.getElementById('hide-prompt').classList.add('hidden');
     document.getElementById('breath-warning').classList.add('hidden');
@@ -710,26 +726,53 @@ class Ward404Game {
 
   _applyQualityMode(mode) {
     if (mode === 'fast') {
-      this.renderer.setPixelRatio(1.0);
+      this.renderer.setPixelRatio(0.82);
       this.renderer.shadowMap.enabled = false;
       this.flashlight.castShadow = false;
+      this.camera.far = 21;
+      if (this.fogLayers) {
+        this.fogLayers.forEach((l) => { l.visible = false; });
+      }
+      if (this.fogSharedUniforms) {
+        this.fogSharedUniforms.uCloudMaxDist.value = 10.5;
+        this.fogSharedUniforms.uFastFog.value = 1.0;
+      }
     } else if (mode === 'high') {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.8));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.flashlight.castShadow = true;
+      this.camera.far = 30;
+      if (this.fogLayers) {
+        this.fogLayers.forEach((l) => { l.visible = true; });
+      }
+      if (this.fogSharedUniforms) {
+        this.fogSharedUniforms.uCloudMaxDist.value = 19.5;
+        this.fogSharedUniforms.uFastFog.value = 0.0;
+      }
     } else {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.2));
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.15));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.flashlight.castShadow = true;
+      this.camera.far = 25;
+      if (this.fogLayers) {
+        if (this.fogLayers[0]) this.fogLayers[0].visible = true;
+        if (this.fogLayers[1]) this.fogLayers[1].visible = false;
+      }
+      if (this.fogSharedUniforms) {
+        this.fogSharedUniforms.uCloudMaxDist.value = 14.5;
+        this.fogSharedUniforms.uFastFog.value = 0.0;
+      }
     }
+    this.camera.updateProjectionMatrix();
+    this.world.setQualityCulling(mode);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
   _getLookInteractable() {
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    this.raycaster.set(this.camera.position, dir);
+    this._lookDirTemp.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    this.raycaster.set(this.camera.position, this._lookDirTemp);
     const hits = this.raycaster.intersectObjects(this.world.raycastTargets, false);
     for (const hit of hits) {
       const item = hit.object.userData?.interactable;
@@ -1198,43 +1241,67 @@ class Ward404Game {
   }
 
   _updateHUD(monsterDist) {
+    const c = this._hudCache;
+    const setText = (id, key, val) => {
+      if (c[key] !== val) {
+        c[key] = val;
+        document.getElementById(id).textContent = val;
+      }
+    };
+    const setFill = (id, key, pct) => {
+      const w = `${Math.round(pct)}%`;
+      if (c[key] !== w) {
+        c[key] = w;
+        document.getElementById(id).style.width = w;
+      }
+    };
+
     const mins = String(Math.floor(this.elapsedRun / 60)).padStart(2, '0');
     const secs = String(Math.floor(this.elapsedRun % 60)).padStart(2, '0');
     const ms = String(Math.floor((this.elapsedRun % 1) * 100)).padStart(2, '0');
-    document.getElementById('hud-timer').textContent = `00:${mins}:${secs}.${ms}`;
+    setText('hud-timer', 'timer', `00:${mins}:${secs}.${ms}`);
 
-    document.getElementById('battery-pct').textContent = `${Math.round(this.battery)}%`;
-    document.getElementById('battery-fill').style.width = `${this.battery}%`;
+    setText('battery-pct', 'batTxt', `${Math.round(this.battery)}%`);
+    setFill('battery-fill', 'batFill', this.battery);
 
-    document.getElementById('sanity-pct').textContent = `${Math.round(this.sanity)}%`;
-    document.getElementById('sanity-fill').style.width = `${this.sanity}%`;
+    setText('sanity-pct', 'sanTxt', `${Math.round(this.sanity)}%`);
+    setFill('sanity-fill', 'sanFill', this.sanity);
 
     const stamPct = this.isHiding ? this.breathMeter : this.stamina;
-    document.getElementById('stamina-pct').textContent = `${Math.round(stamPct)}%`;
-    document.getElementById('stamina-fill').style.width = `${stamPct}%`;
+    setText('stamina-pct', 'stamTxt', `${Math.round(stamPct)}%`);
+    setFill('stamina-fill', 'stamFill', stamPct);
 
     // Blood vignette intensity
-    const vignette = document.getElementById('blood-vignette');
     const dangerRatio = Math.max((100 - this.sanity) / 100, Math.max(0, 1 - monsterDist / 12));
-    vignette.style.opacity = (0.12 + dangerRatio * 0.78).toFixed(2);
+    const vigOp = (0.12 + dangerRatio * 0.78).toFixed(2);
+    if (c.vigOp !== vigOp) {
+      c.vigOp = vigOp;
+      document.getElementById('blood-vignette').style.opacity = vigOp;
+    }
 
     // EMF meter
-    const emfEl = document.getElementById('emf-badge');
+    let emfText, emfCls;
     if (monsterDist < 7) {
-      emfEl.textContent = `EMF: ${(12 + (7 - monsterDist) * 8).toFixed(1)} mG (极度危险!)`;
-      emfEl.className = 'emf-badge danger';
+      emfText = `EMF: ${(12 + (7 - monsterDist) * 8).toFixed(1)} mG (极度危险!)`;
+      emfCls = 'emf-badge danger';
     } else if (monsterDist < 14) {
-      emfEl.textContent = `EMF: ${(3.5 + (14 - monsterDist) * 1.1).toFixed(1)} mG (异常波动)`;
-      emfEl.className = 'emf-badge warn';
+      emfText = `EMF: ${(3.5 + (14 - monsterDist) * 1.1).toFixed(1)} mG (异常波动)`;
+      emfCls = 'emf-badge warn';
     } else {
-      emfEl.textContent = 'EMF: 1.2 mG (正常)';
-      emfEl.className = 'emf-badge';
+      emfText = 'EMF: 1.2 mG (正常)';
+      emfCls = 'emf-badge';
     }
+    const emfEl = document.getElementById('emf-badge');
+    if (c.emfText !== emfText) { c.emfText = emfText; emfEl.textContent = emfText; }
+    if (c.emfCls !== emfCls) { c.emfCls = emfCls; emfEl.className = emfCls; }
 
     // Interaction raycast prompt
     const promptEl = document.getElementById('interact-prompt');
     if (this.isHiding) {
-      promptEl.classList.add('hidden');
+      if (c.promptShown !== false) {
+        c.promptShown = false;
+        promptEl.classList.add('hidden');
+      }
       return;
     }
     const hit = this._getLookInteractable();
@@ -1248,9 +1315,17 @@ class Ward404Game {
         breaker: hit.activated ? '主配电箱（已供电）' : '[E] 插入保险丝并拉下总闸',
         exit: hit.unlocked ? '[E] 启动逃生电梯撤离！' : '逃生电梯（已断电锁死）'
       };
-      promptEl.textContent = labels[hit.type] || '[E] 互动';
-      promptEl.classList.remove('hidden');
-    } else {
+      const label = labels[hit.type] || '[E] 互动';
+      if (c.promptText !== label) {
+        c.promptText = label;
+        promptEl.textContent = label;
+      }
+      if (c.promptShown !== true) {
+        c.promptShown = true;
+        promptEl.classList.remove('hidden');
+      }
+    } else if (c.promptShown !== false) {
+      c.promptShown = false;
       promptEl.classList.add('hidden');
     }
   }

@@ -286,13 +286,18 @@ export class HorrorEntity {
       }
     }
 
-    // Animate monster mesh (built-in or imported!)
-    animateHorrorEntity(this.modelWrapper, elapsed, dt, {
-      twitch: this.config.twitch,
-      hover: this.config.hover,
-      state: this.state,
-      mixer: this.mixer
-    });
+    // Skip far-away high-poly skeletal animation & rendering when hidden beyond fog range
+    const maxVisDist = playerState.nightVisionOn ? 32 : 24;
+    const shouldShow = hasLOS || distToPlayer < maxVisDist || this.state === 'CHASE';
+    this.group.visible = shouldShow;
+    if (shouldShow) {
+      animateHorrorEntity(this.modelWrapper, elapsed, dt, {
+        twitch: this.config.twitch,
+        hover: this.config.hover,
+        state: this.state,
+        mixer: this.mixer
+      });
+    }
 
     // Check lethal catch
     const catchDist = isHiding ? 1.55 : 1.35;
